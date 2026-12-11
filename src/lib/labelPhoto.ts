@@ -9,7 +9,23 @@ import { ApiError, NetworkError, api, type LabelReading } from '@/data/api'
 const MAX_SIDE = 1600
 const QUALITY = 0.85
 
+/** Фото не вдалося обробити на телефоні (ще до запиту на сервер). */
+export class PhotoError extends Error {
+  constructor(reason: string) {
+    super(reason)
+    this.name = 'PhotoError'
+  }
+}
+
 export async function compressPhoto(file: Blob): Promise<{ data: string; mimeType: 'image/jpeg' }> {
+  try {
+    return await compress(file)
+  } catch (err) {
+    throw new PhotoError(err instanceof Error ? err.message || err.name : 'unknown')
+  }
+}
+
+async function compress(file: Blob): Promise<{ data: string; mimeType: 'image/jpeg' }> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file))
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
@@ -35,15 +51,20 @@ export async function readLabelPhoto(file: Blob, signal?: AbortSignal): Promise<
   return (await api.readLabel(data, mimeType, signal)).label
 }
 
+/** Зрозумілий текст помилки + технічний код у дужках (щоб було видно причину, а не лише «не вдалося»). */
 export function labelError(err: unknown): string {
-  if (err instanceof NetworkError) return 'Немає зв’язку з сервером — введи цифри вручну.'
+  if (err instanceof PhotoError) return `Не вдалося обробити фото на телефоні — спробуй ще раз (${err.message}).`
+  if (err instanceof NetworkError) return 'Немає зв’язку з сервером або він довго не відповідав — спробуй ще раз.'
   if (err instanceof ApiError) {
     if (err.message === 'ai_daily_limit') return 'Ліміт фото на сьогодні вичерпано — введи цифри вручну.'
     if (err.message === 'ai_rate_limited') return 'Google тимчасово обмежив запити — спробуй за хвилину.'
-    if (err.message === 'ai_not_configured') return 'AI не налаштовано на сервері.'
+    if (err.message === 'ai_not_configured') return 'AI не налаштовано на сервері: немає GEMINI_API_KEY (додай у Vercel і передеплой).'
     if (err.message === 'image_too_large') return 'Фото завелике — спробуй ще раз.'
+    if (err.message === 'ai_unavailable') return `Google не відповів на запит (ai_unavailable, ${err.status}) — подробиці в логах Vercel.`
+    if (err.message === 'ai_bad_response') return 'Gemini відповів не так, як очікувалось (ai_bad_response) — спробуй ще раз.'
+    return `Не вдалося прочитати етикетку (${err.message}, ${err.status}).`
   }
-  return 'Не вдалося прочитати етикетку — спробуй ще раз або введи вручну.'
+  return `Не вдалося прочитати етикетку (${err instanceof Error ? err.message : 'unknown'}).`
 }
 
 let configured: Promise<boolean> | null = null

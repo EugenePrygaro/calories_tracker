@@ -132,7 +132,8 @@ export default handler(['GET', 'POST'], async (req, res) => {
       { type: 'image', data: image.data, mime_type: image.mime },
     ],
     schema: LABEL_SCHEMA,
-    maxOutputTokens: 2048,
+    // роздуми моделі теж рахуються в ліміт — із запасом, щоб складне фото не обрізало відповідь
+    maxOutputTokens: 4096,
   })
   send(res, 200, { label: sanitizeLabel(raw), left })
 })

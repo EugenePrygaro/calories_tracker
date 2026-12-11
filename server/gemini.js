@@ -67,19 +67,24 @@ export async function geminiJson({ system, input, schema, maxOutputTokens = 4096
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
-  } catch {
+  } catch (err) {
+    console.error('gemini fetch failed', err instanceof Error ? `${err.name}: ${err.message}` : err)
     throw new HttpError(502, 'ai_unavailable')
   }
-  if (res.status === 429) throw new HttpError(429, 'ai_rate_limited')
   if (!res.ok) {
-    // у лог — лише статус і початок відповіді (без ключа й даних запиту)
-    console.error('gemini', res.status, (await res.text().catch(() => '')).slice(0, 300))
+    // у лог — статус і початок відповіді Google (без ключа й без даних запиту): видно в логах Vercel
+    console.error('gemini error', res.status, geminiModel(), (await res.text().catch(() => '')).slice(0, 500))
+    if (res.status === 429) throw new HttpError(429, 'ai_rate_limited')
     throw new HttpError(502, 'ai_unavailable')
   }
   const data = await res.json().catch(() => null)
+  const text = interactionText(data)
   try {
-    return JSON.parse(interactionText(data))
+    return JSON.parse(text)
   } catch {
+    const d = /** @type {Record<string, unknown>} */ (data ?? {})
+    const steps = Array.isArray(d.steps) ? d.steps.map((s) => s?.type) : []
+    console.error('gemini bad response', JSON.stringify({ status: d.status, steps, usage: d.usage, text: text.slice(0, 200) }))
     throw new HttpError(502, 'ai_bad_response')
   }
 }
